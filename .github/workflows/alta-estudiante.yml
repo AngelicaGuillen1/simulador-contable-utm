@@ -61,7 +61,8 @@ jobs:
           if [ -n "$BORRAR" ]; then
             echo "== Dando de baja a $BORRAR =="
             ssh -i ~/.ssh/id_ed25519 root@2.25.173.123 "$COMUN .venv/bin/python database/alta_estudiante.py --borrar '$BORRAR'"
-          else
+          fi
+          if [ -n "$CORREO" ]; then
             echo "== Alta de estudiante =="
             ssh -i ~/.ssh/id_ed25519 root@2.25.173.123 "$COMUN .venv/bin/python database/alta_estudiante.py --servidor $EXTRA --nombre '$NOMBRE' --cedula '$CEDULA' --correo '$CORREO' --clave '$CLAVE'"
           fi
