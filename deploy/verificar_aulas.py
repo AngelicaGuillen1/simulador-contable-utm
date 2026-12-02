@@ -173,7 +173,23 @@ def main():
 
     repetidas = {n: u for n, u in empresas.items() if len(u) > 1}
     repetidas_casos = {k: v for k, v in huellas.items() if len(v) > 1 and any(k)}
+    # El servicio web corre como `simulador`: si el aula es de root, el panel del estudiante
+    # entra pero responde 500 al no poder escribir. Se comprueba en cada despliegue.
+    duenos_malos = 0
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        import pwd
+        for ruta in rutas:
+            try:
+                nombre = pwd.getpwuid(os.stat(ruta).st_uid).pw_name
+            except (KeyError, OSError):
+                nombre = "?"
+            if nombre != "simulador":
+                duenos_malos += 1
+                print("   [PROBLEMA] aula con dueño %s: %s" % (nombre, os.path.basename(ruta)))
+
     print("   aulas: %d | empresas distintas: %d" % (len(rutas), len(empresas)))
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        print("   aulas con dueño distinto de simulador: %d" % duenos_malos)
     print("   estructura base esperada (cuentas, productos, clientes, proveedores, bancos): "
           "(46, 20, 10, 8, 2)")
     print("   aulas con cuentas adicionales propias: %d" % con_cuentas_extra)
