@@ -65,7 +65,7 @@ def main():
         historial = _contar(conexion, "asientos_historial")
         auditoria = _contar(conexion, "auditoria")
         auditoria_fechas = conexion.execute(
-            "SELECT MIN(fecha_hora) AS primera, MAX(fecha_hora) AS ultima FROM auditoria").fetchone() \
+            "SELECT MIN(timestamp) AS primera, MAX(timestamp) AS ultima FROM auditoria").fetchone() \
             if _tabla(conexion, "auditoria") else None
 
         print("   asientos  : %d (%s)" % (total, ", ".join("%s: %d" % (k, v) for k, v in estados.items()) or "sin registros"))
