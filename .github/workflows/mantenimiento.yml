@@ -66,10 +66,21 @@ jobs:
             journalctl -u simulador-contable -n 200 --no-pager 2>/dev/null | grep -v "^-- " | tail -40
             echo
             echo "== Aula de la cuenta de prueba =="
-            ls -la /var/datos/aulas/ 2>/dev/null | grep -i demo || echo "  NO EXISTE el aula demo.practica.db"
+            ls -la /var/datos/aulas/B/ 2>/dev/null | grep -i demo || echo "  NO EXISTE el aula demo.practica.db"
             echo
-            echo "== Últimos errores registrados por la aplicación =="
-            find /opt/simulador -maxdepth 2 -name "*.log" 2>/dev/null | head -5 | while read f; do echo "  -- $f"; tail -30 "$f"; done
+            echo "== Tablas del aula demo =="
+            sqlite3 /var/datos/aulas/B/demo.practica.db "select group_concat(name, \" \") from sqlite_master where type=\"table\"" 2>&1
+            echo
+            echo "== Conteos del aula demo =="
+            for t in cuentas asientos detalle_asientos productos terceros casos actividades tareas periodos; do
+              printf "  %-18s " "$t"; sqlite3 /var/datos/aulas/B/demo.practica.db "select count(*) from $t" 2>&1
+            done
+            echo
+            echo "== Aula de un estudiante para comparar (keila) =="
+            sqlite3 /var/datos/aulas/B/kparrales9973.db "select group_concat(name, \" \") from sqlite_master where type=\"table\"" 2>&1
+            echo
+            echo "== Errores de nginx (últimos) =="
+            tail -12 /var/log/nginx/error.log 2>/dev/null || echo "  sin log de nginx"
           '
 
       - name: Revisión de seguridad (no cambia nada)
