@@ -19,6 +19,14 @@
   Corregir <strong>cambia el asiento original</strong> y deja constancia de quién, cuándo y qué se modificó.
   Si lo que busca es anularlo sin dejar rastro de la corrección, use <em>Revertir</em>.
 </div>
+{% if asiento.origen_modulo and asiento.origen_modulo != 'MANUAL' %}
+<div class="alert alert-danger border-0 rounded-4 small mb-4">
+  <i class="bi bi-exclamation-triangle me-1"></i>
+  Este asiento viene del módulo <strong>{{ asiento.origen_modulo }}</strong>. La corrección ajusta la
+  contabilidad, pero no el documento original del módulo: si la operación está mal registrada, lo
+  recomendable es anularla desde ese módulo y volver a registrarla.
+</div>
+{% endif %}
 
 <form method="POST" action="{{ url_for('accounting.correct_journal', asiento_id=asiento.id) }}">
   <div class="card border-0 shadow-sm rounded-4 mb-4">
