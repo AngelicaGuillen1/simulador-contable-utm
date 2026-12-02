@@ -49,11 +49,24 @@
       <div class="d-flex align-items-center gap-2">
         {% if a.estado == 'CONTABILIZADO' %}
           <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">Contabilizado</span>
+          {% if a.correcciones %}
+          <a href="{{ url_for('accounting.journal_history', asiento_id=a.id) }}" class="btn btn-outline-secondary btn-sm" title="Historial de correcciones">
+            <i class="bi bi-clock-history"></i> Historial ({{ a.correcciones }})
+          </a>
+          {% endif %}
+          <a href="{{ url_for('accounting.correct_journal', asiento_id=a.id) }}" class="btn btn-outline-primary btn-sm" title="Corregir este asiento">
+            <i class="bi bi-pencil-square"></i> Corregir
+          </a>
           <form method="POST" action="{{ url_for('accounting.reverse_journal', asiento_id=a.id) }}" onsubmit="return confirm('¿Seguro que deseas revertir este asiento contable? Se creará un contra-asiento invertido.');">
             <button type="submit" class="btn btn-outline-danger btn-sm" title="Revertir Asiento"><i class="bi bi-arrow-counterclockwise"></i> Revertir</button>
           </form>
         {% elif a.estado == 'REVERTIDO' %}
           <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2">Revertido</span>
+          {% if a.correcciones %}
+          <a href="{{ url_for('accounting.journal_history', asiento_id=a.id) }}" class="btn btn-outline-secondary btn-sm" title="Historial de correcciones">
+            <i class="bi bi-clock-history"></i> Historial ({{ a.correcciones }})
+          </a>
+          {% endif %}
         {% else %}
           <span class="badge bg-secondary px-3 py-2">{{ a.estado }}</span>
         {% endif %}

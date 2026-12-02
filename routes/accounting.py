@@ -82,6 +82,71 @@ def edit_account(account_id):
         flash(f"Error al actualizar cuenta: {str(e)}", "danger")
     return redirect(url_for("accounting.accounts"))
 
+@accounting_bp.route("/diario/<int:asiento_id>/corregir", methods=["GET", "POST"])
+@login_required
+def correct_journal(asiento_id):
+    """Corrige un asiento contabilizado guardando la versión anterior en el historial."""
+    asiento = AccountingService.get_journal_entry(asiento_id)
+    if not asiento:
+        flash("El asiento no existe en su libro.", "danger")
+        return redirect(url_for("accounting.journal"))
+
+    cuentas = [c for c in AccountingService.get_accounts(active_only=True) if c["acepta_movimiento"]]
+
+    if request.method == "POST":
+        fecha = request.form.get("fecha")
+        glosa = request.form.get("glosa", "").strip()
+        motivo = request.form.get("motivo", "").strip()
+        tipo_doc = request.form.get("tipo_documento") or asiento["tipo_documento"]
+        num_doc = request.form.get("numero_documento", "").strip()
+
+        ids = request.form.getlist("cuenta_id[]")
+        debes = request.form.getlist("debe[]")
+        haberes = request.form.getlist("haber[]")
+        referencias = request.form.getlist("referencia[]")
+        lineas = []
+        for i in range(len(ids)):
+            if ids[i]:
+                d = float(debes[i] or 0.0)
+                h = float(haberes[i] or 0.0)
+                if d > 0 or h > 0:
+                    lineas.append({"cuenta_id": int(ids[i]), "debe": d, "haber": h,
+                                   "referencia": referencias[i] if i < len(referencias) else ""})
+
+        if not glosa:
+            flash("La glosa no puede quedar vacía.", "danger")
+        else:
+            try:
+                AccountingService.corregir_asiento(
+                    asiento_id, fecha, glosa, lineas, tipo_documento=tipo_doc,
+                    numero_documento=num_doc, motivo=motivo,
+                    usuario_id=g.user["id"] if g.user else 1,
+                    usuario=(g.user.get("username") if g.user else "sistema"))
+                flash("Asiento #%s corregido. La versión anterior quedó guardada en el historial."
+                      % asiento["numero_asiento"], "success")
+                return redirect(url_for("accounting.journal"))
+            except ValueError as ve:
+                flash("No se pudo corregir: %s" % ve, "danger")
+            except Exception as e:
+                flash("Error al corregir el asiento: %s" % e, "danger")
+
+    return render_template("accounting/journal_correct.html", asiento=asiento, cuentas=cuentas,
+                           historial=AccountingService.get_historial(asiento_id))
+
+
+@accounting_bp.route("/diario/<int:asiento_id>/historial")
+@login_required
+def journal_history(asiento_id):
+    """Muestra las versiones guardadas de un asiento."""
+    asiento = AccountingService.get_journal_entry(asiento_id)
+    if not asiento:
+        flash("El asiento no existe en su libro.", "danger")
+        return redirect(url_for("accounting.journal"))
+    return render_template("accounting/journal_history.html", asiento=asiento,
+                           historial=AccountingService.get_historial(asiento_id))
+
+
+
 @accounting_bp.route("/diario", methods=["GET", "POST"])
 @login_required
 def journal():

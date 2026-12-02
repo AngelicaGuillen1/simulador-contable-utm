@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}Corregir asiento #{{ asiento.numero_asiento }} - Simulador Integral de Sistema Contable{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <h3 class="fw-bold mb-1"><i class="bi bi-pencil-square text-primary me-2"></i>Corregir asiento #{{ asiento.numero_asiento }}</h3>
+    <p class="text-muted small mb-0">
+      Al guardar se conserva la versión anterior en el historial: no se borra nada.
+    </p>
+  </div>
+  <a href="{{ url_for('accounting.journal') }}" class="btn btn-outline-secondary">
+    <i class="bi bi-arrow-left me-1"></i> Volver al diario
+  </a>
+</div>
+
+<div class="alert alert-warning border-0 rounded-4 small mb-4">
+  <i class="bi bi-info-circle me-1"></i>
+  Corregir <strong>cambia el asiento original</strong> y deja constancia de quién, cuándo y qué se modificó.
+  Si lo que busca es anularlo sin dejar rastro de la corrección, use <em>Revertir</em>.
+</div>
+
+<form method="POST" action="{{ url_for('accounting.correct_journal', asiento_id=asiento.id) }}">
+  <div class="card border-0 shadow-sm rounded-4 mb-4">
+    <div class="card-body p-4">
+      <div class="row g-3">
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold">Fecha</label>
+          <input type="date" name="fecha" class="form-control" value="{{ asiento.fecha }}" required>
+        </div>
+        <div class="col-md-5">
+          <label class="form-label small fw-semibold">Glosa</label>
+          <input type="text" name="glosa" class="form-control" maxlength="180" value="{{ asiento.glosa }}" required>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Tipo de documento</label>
+          <input type="text" name="tipo_documento" class="form-control" maxlength="40" value="{{ asiento.tipo_documento or 'AJUSTE' }}">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Número</label>
+          <input type="text" name="numero_documento" class="form-control" maxlength="40" value="{{ asiento.numero_documento or '' }}">
+        </div>
+        <div class="col-12">
+          <label class="form-label small fw-semibold">Motivo de la corrección <span class="text-muted">(queda en el historial)</span></label>
+          <input type="text" name="motivo" class="form-control" maxlength="200" placeholder="Ej.: se digitó el IVA como gasto en lugar de crédito tributario">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card border-0 shadow-sm rounded-4 mb-4">
+    <div class="card-header bg-light py-3 px-4 border-bottom">
+      <strong><i class="bi bi-list-ol me-1"></i> Líneas del asiento</strong>
+      <span class="text-muted small ms-2">Debe y Haber deben coincidir</span>
+    </div>
+    <div class="card-body p-0">
+      <div class="table-responsive">
+        <table class="table align-middle mb-0" id="tablaCorreccion">
+          <thead class="table-light">
+            <tr>
+              <th class="ps-4" style="width: 42%;">Cuenta</th>
+              <th class="text-end" style="width: 18%;">Debe</th>
+              <th class="text-end" style="width: 18%;">Haber</th>
+              <th style="width: 22%;">Referencia</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for i in range([asiento.detalles|length + 2, 4]|max) %}
+            {% set linea = asiento.detalles[i] if i < asiento.detalles|length else none %}
+            <tr>
+              <td class="ps-4">
+                <select name="cuenta_id[]" class="form-select form-select-sm cuenta-select">
+                  <option value="">— seleccione la cuenta —</option>
+                  {% for c in cuentas %}
+                  <option value="{{ c.id }}" {% if linea and linea.cuenta_id == c.id %}selected{% endif %}>
+                    {{ c.codigo }} — {{ c.nombre }}
+                  </option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td><input type="number" step="0.01" min="0" name="debe[]" class="form-control form-control-sm debe-input text-end" value="{{ '%.2f'|format(linea.debe) if linea and linea.debe else '0.00' }}" oninput="recalcular()"></td>
+              <td><input type="number" step="0.01" min="0" name="haber[]" class="form-control form-control-sm haber-input text-end" value="{{ '%.2f'|format(linea.haber) if linea and linea.haber else '0.00' }}" oninput="recalcular()"></td>
+              <td><input type="text" name="referencia[]" class="form-control form-control-sm" maxlength="80" value="{{ linea.referencia if linea else '' }}"></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot class="table-light">
+            <tr>
+              <th class="ps-4">Totales</th>
+              <th class="text-end" id="totalDebe">0.00</th>
+              <th class="text-end" id="totalHaber">0.00</th>
+              <th>
+                <span id="estadoCuadre" class="badge bg-secondary">—</span>
+              </th>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="d-flex justify-content-end gap-2 mb-5">
+    <a href="{{ url_for('accounting.journal') }}" class="btn btn-outline-secondary">Cancelar</a>
+    <button type="submit" class="btn btn-primary" id="botonGuardar">
+      <i class="bi bi-save me-1"></i> Guardar corrección
+    </button>
+  </div>
+</form>
+
+{% if historial %}
+<div class="card border-0 shadow-sm rounded-4 mb-4">
+  <div class="card-header bg-light py-3 px-4 border-bottom">
+    <strong><i class="bi bi-clock-history me-1"></i> Historial de cambios</strong>
+    <span class="text-muted small ms-2">{{ historial|length }} corrección(es) registrada(s)</span>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-4">Fecha y hora</th>
+            <th>Usuario</th>
+            <th>Motivo</th>
+            <th class="text-end pe-4">Ver</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for h in historial %}
+          <tr>
+            <td class="ps-4">{{ h.fecha_hora }}</td>
+            <td>{{ h.usuario or 'sistema' }}</td>
+            <td class="text-muted small">{{ h.motivo or '—' }}</td>
+            <td class="text-end pe-4">
+              <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('accounting.journal_history', asiento_id=asiento.id) }}">
+                <i class="bi bi-eye"></i>
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<script>
+function recalcular() {
+  let debe = 0, haber = 0;
+  document.querySelectorAll('.debe-input').forEach(function (i) { debe += parseFloat(i.value) || 0; });
+  document.querySelectorAll('.haber-input').forEach(function (i) { haber += parseFloat(i.value) || 0; });
+  document.getElementById('totalDebe').textContent = debe.toFixed(2);
+  document.getElementById('totalHaber').textContent = haber.toFixed(2);
+  const cuadra = Math.abs(debe - haber) < 0.005 && debe > 0;
+  const estado = document.getElementById('estadoCuadre');
+  estado.textContent = cuadra ? 'Cuadra' : 'No cuadra';
+  estado.className = 'badge ' + (cuadra ? 'bg-success' : 'bg-danger');
+  document.getElementById('botonGuardar').disabled = !cuadra;
+}
+document.addEventListener('DOMContentLoaded', recalcular);
+</script>
+{% endblock %}

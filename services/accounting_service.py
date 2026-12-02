@@ -136,8 +136,10 @@ class AccountingService:
     def get_journal_entries(empresa_id=1, fecha_inicio=None, fecha_fin=None, estado=None, db_path=None):
         conn = get_db_contable(db_path)
         try:
+            AccountingService.asegurar_historial(conn)
             query = """
-                SELECT a.*, u.nombre_completo as usuario_nombre
+                SELECT a.*, u.nombre_completo as usuario_nombre,
+                       (SELECT COUNT(*) FROM asientos_historial h WHERE h.asiento_id = a.id) as correcciones
                 FROM asientos a
                 LEFT JOIN usuarios u ON a.usuario_id = u.id
                 WHERE a.empresa_id = ?
@@ -218,6 +220,151 @@ class AccountingService:
 
             AuditService.log(usuario_id, "sistema", "REVERTIR_ASIENTO", "ASIENTOS", asiento_id, {"estado": "CONTABILIZADO"}, {"estado": "REVERTIDO", "asiento_reversion_id": rev_id}, db_path=db_path)
             return rev_id, rev_num
+        finally:
+            conn.close()
+
+    # ------------------------------------------------------------- corrección con historial
+    @staticmethod
+    def asegurar_historial(conn):
+        """Crea la tabla del historial de correcciones si no existe (una por aula)."""
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS asientos_historial (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                asiento_id INTEGER NOT NULL,
+                usuario_id INTEGER,
+                usuario TEXT,
+                fecha_hora TEXT NOT NULL,
+                accion TEXT NOT NULL DEFAULT 'CORRECCION',
+                motivo TEXT,
+                datos_anteriores TEXT,
+                datos_nuevos TEXT
+            )
+        """)
+        conn.commit()
+
+    @staticmethod
+    def get_journal_entry(asiento_id, db_path=None):
+        """Devuelve un asiento con sus líneas (para precargar la corrección)."""
+        conn = get_db_contable(db_path)
+        try:
+            fila = conn.execute("SELECT * FROM asientos WHERE id = ?", (asiento_id,)).fetchone()
+            if not fila:
+                return None
+            asiento = dict(fila)
+            detalles = conn.execute("""
+                SELECT d.*, c.codigo AS cuenta_codigo, c.nombre AS cuenta_nombre
+                FROM detalle_asientos d JOIN cuentas c ON c.id = d.cuenta_id
+                WHERE d.asiento_id = ? ORDER BY d.id
+            """, (asiento_id,)).fetchall()
+            asiento["detalles"] = [dict(d) for d in detalles]
+            return asiento
+        finally:
+            conn.close()
+
+    @staticmethod
+    def corregir_asiento(asiento_id, fecha, glosa, lineas, tipo_documento=None,
+                         numero_documento=None, motivo="", usuario_id=1, usuario="", db_path=None):
+        """Corrige un asiento contabilizado y guarda la versión anterior en el historial.
+
+        No se permite corregir asientos revertidos ni de períodos cerrados. La corrección
+        sustituye las líneas del asiento y deja en `asientos_historial` una foto del antes y el
+        después, con usuario, fecha y hora.
+        """
+        import json
+
+        valido, mensaje = AccountingService.validate_journal_entry(lineas)
+        if not valido:
+            raise ValueError(mensaje)
+
+        conn = get_db_contable(db_path)
+        try:
+            AccountingService.asegurar_historial(conn)
+            asiento = conn.execute("SELECT * FROM asientos WHERE id = ?", (asiento_id,)).fetchone()
+            if not asiento:
+                raise ValueError("Asiento no encontrado.")
+            if asiento["estado"] != "CONTABILIZADO":
+                raise ValueError("Solo se pueden corregir asientos contabilizados; los revertidos ya no se tocan.")
+            periodo = conn.execute("SELECT estado FROM periodos WHERE id = ?",
+                                   (asiento["periodo_id"],)).fetchone()
+            if periodo and periodo["estado"] == "CERRADO":
+                raise ValueError("El período está cerrado: no se puede corregir.")
+
+            anteriores = [dict(f) for f in conn.execute("""
+                SELECT d.cuenta_id, c.codigo, c.nombre, d.debe, d.haber, d.referencia
+                FROM detalle_asientos d JOIN cuentas c ON c.id = d.cuenta_id
+                WHERE d.asiento_id = ? ORDER BY d.id
+            """, (asiento_id,)).fetchall()]
+            nuevos = []
+            for linea in lineas:
+                cuenta = conn.execute("SELECT codigo, nombre FROM cuentas WHERE id = ?",
+                                      (linea["cuenta_id"],)).fetchone()
+                nuevos.append({"cuenta_id": linea["cuenta_id"],
+                               "codigo": cuenta["codigo"] if cuenta else "",
+                               "nombre": cuenta["nombre"] if cuenta else "",
+                               "debe": float(linea.get("debe", 0.0)),
+                               "haber": float(linea.get("haber", 0.0)),
+                               "referencia": linea.get("referencia", "")})
+
+            from datetime import datetime
+            momento = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            conn.execute("""
+                INSERT INTO asientos_historial (asiento_id, usuario_id, usuario, fecha_hora, accion,
+                                                motivo, datos_anteriores, datos_nuevos)
+                VALUES (?, ?, ?, ?, 'CORRECCION', ?, ?, ?)
+            """, (asiento_id, usuario_id, usuario, momento, motivo,
+                  json.dumps({"fecha": asiento["fecha"], "glosa": asiento["glosa"],
+                              "tipo_documento": asiento["tipo_documento"],
+                              "numero_documento": asiento["numero_documento"],
+                              "lineas": anteriores}, ensure_ascii=False),
+                  json.dumps({"fecha": fecha, "glosa": glosa,
+                              "tipo_documento": tipo_documento or asiento["tipo_documento"],
+                              "numero_documento": numero_documento if numero_documento is not None
+                              else asiento["numero_documento"],
+                              "lineas": nuevos}, ensure_ascii=False)))
+
+            conn.execute("UPDATE asientos SET fecha = ?, glosa = ?, tipo_documento = ?, "
+                         "numero_documento = ? WHERE id = ?",
+                         (fecha, glosa, tipo_documento or asiento["tipo_documento"],
+                          numero_documento if numero_documento is not None else asiento["numero_documento"],
+                          asiento_id))
+            conn.execute("DELETE FROM detalle_asientos WHERE asiento_id = ?", (asiento_id,))
+            for linea in lineas:
+                conn.execute("""
+                    INSERT INTO detalle_asientos (asiento_id, cuenta_id, debe, haber, referencia)
+                    VALUES (?, ?, ?, ?, ?)
+                """, (asiento_id, linea["cuenta_id"], float(linea.get("debe", 0.0)),
+                      float(linea.get("haber", 0.0)), linea.get("referencia", "")))
+            conn.commit()
+
+            AuditService.log(usuario_id, usuario or "sistema", "CORREGIR_ASIENTO", "ASIENTOS",
+                             asiento_id,
+                             {"fecha": asiento["fecha"], "glosa": asiento["glosa"], "lineas": anteriores},
+                             {"fecha": fecha, "glosa": glosa, "lineas": nuevos}, db_path=db_path)
+            return momento
+        finally:
+            conn.close()
+
+    @staticmethod
+    def get_historial(asiento_id, db_path=None):
+        """Lista las versiones guardadas de un asiento, de la más reciente a la más antigua."""
+        import json
+
+        conn = get_db_contable(db_path)
+        try:
+            AccountingService.asegurar_historial(conn)
+            filas = conn.execute("""
+                SELECT * FROM asientos_historial WHERE asiento_id = ? ORDER BY id DESC
+            """, (asiento_id,)).fetchall()
+            historial = []
+            for fila in filas:
+                item = dict(fila)
+                for campo in ("datos_anteriores", "datos_nuevos"):
+                    try:
+                        item[campo] = json.loads(item[campo]) if item[campo] else {}
+                    except ValueError:
+                        item[campo] = {}
+                historial.append(item)
+            return historial
         finally:
             conn.close()
 

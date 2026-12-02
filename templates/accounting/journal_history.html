@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}Historial del asiento #{{ asiento.numero_asiento }} - Simulador Integral de Sistema Contable{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <h3 class="fw-bold mb-1"><i class="bi bi-clock-history text-primary me-2"></i>Historial del asiento #{{ asiento.numero_asiento }}</h3>
+    <p class="text-muted small mb-0">{{ asiento.fecha }} &bull; {{ asiento.glosa }}</p>
+  </div>
+  <div class="d-flex gap-2">
+    {% if asiento.estado == 'CONTABILIZADO' %}
+    <a href="{{ url_for('accounting.correct_journal', asiento_id=asiento.id) }}" class="btn btn-outline-primary">
+      <i class="bi bi-pencil-square me-1"></i> Corregir otra vez
+    </a>
+    {% endif %}
+    <a href="{{ url_for('accounting.journal') }}" class="btn btn-outline-secondary">
+      <i class="bi bi-arrow-left me-1"></i> Volver al diario
+    </a>
+  </div>
+</div>
+
+{% if not historial %}
+<div class="alert alert-secondary border-0 rounded-4">
+  <i class="bi bi-info-circle me-1"></i> Este asiento todavía no tiene correcciones.
+</div>
+{% else %}
+
+{% for h in historial %}
+<div class="card border-0 shadow-sm rounded-4 mb-4">
+  <div class="card-header bg-light py-3 px-4 border-bottom d-flex justify-content-between align-items-center">
+    <div>
+      <span class="badge bg-dark me-2">Corrección {{ historial|length - loop.index0 }}</span>
+      <strong>{{ h.fecha_hora }}</strong>
+      <span class="text-muted small ms-2">por {{ h.usuario or 'sistema' }}</span>
+    </div>
+    <span class="badge bg-secondary-subtle text-secondary">
+      {{ h.datos_anteriores.lineas|length if h.datos_anteriores.lineas else 0 }} línea(s) &rarr;
+      {{ h.datos_nuevos.lineas|length if h.datos_nuevos.lineas else 0 }} línea(s)
+    </span>
+  </div>
+  <div class="card-body p-4">
+    {% if h.motivo %}
+    <p class="small mb-3"><i class="bi bi-chat-left-text me-1 text-muted"></i> <strong>Motivo:</strong> {{ h.motivo }}</p>
+    {% endif %}
+
+    <div class="row g-3">
+      <div class="col-lg-6">
+        <div class="border rounded-3 overflow-hidden">
+          <div class="bg-danger-subtle text-danger px-3 py-2 small fw-semibold">
+            <i class="bi bi-x-circle me-1"></i> Antes
+            {% if h.datos_anteriores.fecha %} &bull; {{ h.datos_anteriores.fecha }}{% endif %}
+          </div>
+          <table class="table table-sm mb-0 align-middle">
+            <thead class="table-light">
+              <tr><th>Código</th><th>Cuenta</th><th class="text-end">Debe</th><th class="text-end pe-3">Haber</th></tr>
+            </thead>
+            <tbody>
+              {% for l in h.datos_anteriores.lineas or [] %}
+              <tr>
+                <td class="small">{{ l.codigo }}</td>
+                <td class="small">{{ l.nombre }}</td>
+                <td class="text-end small">{{ '%.2f'|format(l.debe or 0) }}</td>
+                <td class="text-end small pe-3">{{ '%.2f'|format(l.haber or 0) }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="4" class="text-muted small">Sin líneas registradas.</td></tr>
+              {% endfor %}
+            </tbody>
+            <tfoot class="table-light">
+              <tr>
+                <th colspan="2" class="text-end small">Totales</th>
+                <th class="text-end small">{{ '%.2f'|format(h.datos_anteriores.lineas|sum(attribute='debe') if h.datos_anteriores.lineas else 0) }}</th>
+                <th class="text-end small pe-3">{{ '%.2f'|format(h.datos_anteriores.lineas|sum(attribute='haber') if h.datos_anteriores.lineas else 0) }}</th>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        {% if h.datos_anteriores.glosa %}
+        <p class="text-muted small mt-2 mb-0"><strong>Glosa anterior:</strong> {{ h.datos_anteriores.glosa }}</p>
+        {% endif %}
+      </div>
+
+      <div class="col-lg-6">
+        <div class="border rounded-3 overflow-hidden">
+          <div class="bg-success-subtle text-success px-3 py-2 small fw-semibold">
+            <i class="bi bi-check-circle me-1"></i> Después
+            {% if h.datos_nuevos.fecha %} &bull; {{ h.datos_nuevos.fecha }}{% endif %}
+          </div>
+          <table class="table table-sm mb-0 align-middle">
+            <thead class="table-light">
+              <tr><th>Código</th><th>Cuenta</th><th class="text-end">Debe</th><th class="text-end pe-3">Haber</th></tr>
+            </thead>
+            <tbody>
+              {% for l in h.datos_nuevos.lineas or [] %}
+              <tr>
+                <td class="small">{{ l.codigo }}</td>
+                <td class="small">{{ l.nombre }}</td>
+                <td class="text-end small">{{ '%.2f'|format(l.debe or 0) }}</td>
+                <td class="text-end small pe-3">{{ '%.2f'|format(l.haber or 0) }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="4" class="text-muted small">Sin líneas registradas.</td></tr>
+              {% endfor %}
+            </tbody>
+            <tfoot class="table-light">
+              <tr>
+                <th colspan="2" class="text-end small">Totales</th>
+                <th class="text-end small">{{ '%.2f'|format(h.datos_nuevos.lineas|sum(attribute='debe') if h.datos_nuevos.lineas else 0) }}</th>
+                <th class="text-end small pe-3">{{ '%.2f'|format(h.datos_nuevos.lineas|sum(attribute='haber') if h.datos_nuevos.lineas else 0) }}</th>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        {% if h.datos_nuevos.glosa %}
+        <p class="text-muted small mt-2 mb-0"><strong>Glosa nueva:</strong> {{ h.datos_nuevos.glosa }}</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}
