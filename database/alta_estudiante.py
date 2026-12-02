@@ -136,6 +136,25 @@ def ruta_aula(usuario, paralelo="B"):
     return os.path.join(Config.RUTA_AULAS, paralelo, "%s.db" % usuario)
 
 
+def asegurar_permisos(usuario, paralelo="B"):
+    """Deja el aula a nombre del usuario del servicio (`simulador`).
+
+    En el servidor el alta corre como root, y el servicio web no puede escribir en archivos
+    de root: el estudiante entra pero su panel responde 500. Como root no se puede cambiar el
+    dueño, aquí se corrige en cuanto se crea o actualiza el aula.
+    """
+    if not hasattr(os, "geteuid") or os.geteuid() != 0:
+        return
+    destino = ruta_aula(usuario, paralelo)
+    carpeta = os.path.dirname(destino)
+    subprocess.run(["chown", "simulador:simulador", carpeta], check=False)
+    for sufijo in ("", "-wal", "-shm"):
+        archivo = destino + sufijo
+        if os.path.exists(archivo):
+            subprocess.run(["chown", "simulador:simulador", archivo], check=False)
+    subprocess.run(["chmod", "664", destino], check=False)
+
+
 def resumen(usuario, paralelo="B"):
     ruta = ruta_aula(usuario, paralelo)
     if not os.path.exists(ruta):
@@ -230,6 +249,7 @@ def alta(nombre, cedula, correo, clave, paralelo, curso, servidor, demo=False):
 
     print("   3/4 datos propios (valores, empresa, terceros, textos y casos)")
     aplicar_datos_propios(usuario)
+    asegurar_permisos(usuario, paralelo)
 
     print("   4/4 resumen")
     datos = resumen(usuario, paralelo)

@@ -64,7 +64,12 @@ jobs:
           fi
           if [ -n "$CORREO" ]; then
             echo "== Alta de estudiante =="
+            USUARIO=$(echo "$CORREO" | cut -d@ -f1)
             ssh -i ~/.ssh/id_ed25519 root@2.25.173.123 "$COMUN .venv/bin/python database/alta_estudiante.py --servidor $EXTRA --nombre '$NOMBRE' --cedula '$CEDULA' --correo '$CORREO' --clave '$CLAVE'"
+            # El alta corre como root; el servicio web corre como `simulador` y necesita
+            # poder escribir en el aula (si no, el panel del estudiante responde 500).
+            echo "== Permisos del aula =="
+            ssh -i ~/.ssh/id_ed25519 root@2.25.173.123 "chown simulador:simulador /var/datos/aulas/B/ $USUARIO.db* 2>/dev/null; chown simulador:simulador /var/datos/aulas/B/$USUARIO.db* 2>/dev/null; chmod 664 /var/datos/aulas/B/$USUARIO.db; ls -l /var/datos/aulas/B/$USUARIO.db"
           fi
 
       - name: Estado del simulador después del alta
