@@ -14,13 +14,14 @@ on:
   workflow_dispatch:
     inputs:
       accion:
-        description: "diagnostico o actualizar"
+        description: "diagnostico, seguridad, logs o actualizar"
         required: true
         default: diagnostico
         type: choice
         options:
           - diagnostico
           - seguridad
+          - logs
           - actualizar
 
 jobs:
@@ -55,6 +56,20 @@ jobs:
             df -h / | tail -1
             echo "== Servicio del simulador =="
             systemctl is-active simulador-contable
+          '
+
+      - name: Errores recientes del simulador (no cambia nada)
+        if: ${{ inputs.accion == 'logs' }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 root@2.25.173.123 '
+            echo "== Últimos 40 renglones del servicio =="
+            journalctl -u simulador-contable -n 200 --no-pager 2>/dev/null | grep -v "^-- " | tail -40
+            echo
+            echo "== Aula de la cuenta de prueba =="
+            ls -la /var/datos/aulas/ 2>/dev/null | grep -i demo || echo "  NO EXISTE el aula demo.practica.db"
+            echo
+            echo "== Últimos errores registrados por la aplicación =="
+            find /opt/simulador -maxdepth 2 -name "*.log" 2>/dev/null | head -5 | while read f; do echo "  -- $f"; tail -30 "$f"; done
           '
 
       - name: Revisión de seguridad (no cambia nada)
