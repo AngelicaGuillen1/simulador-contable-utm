@@ -14,6 +14,7 @@ import argparse
 import os
 import shutil
 import sqlite3
+import subprocess
 import sys
 from datetime import datetime
 
@@ -117,6 +118,14 @@ def main():
         conexion.commit()
         conexion.execute("VACUUM")
         print("   tablas vaciadas: %d" % borradas)
+
+        # VACUUM reescribe el archivo: si el reinicio corre como root, el aula quedaría de root y
+        # el servicio (usuario `simulador`) respondería 500 al estudiante.
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            subprocess.run(["chown", "simulador:simulador", ruta], check=False)
+            for sufijo in ("-wal", "-shm"):
+                if os.path.exists(ruta + sufijo):
+                    subprocess.run(["chown", "simulador:simulador", ruta + sufijo], check=False)
 
         pendientes = {t: conexion.execute("SELECT COUNT(*) FROM %s" % t).fetchone()[0]
                       for t in ("asientos", "detalle_asientos", "ventas", "compras")

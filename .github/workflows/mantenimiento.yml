@@ -24,6 +24,7 @@ on:
           - logs
           - aula
           - reiniciar
+          - permisos
           - actualizar
       usuario:
         description: "Usuario del aula a revisar (solo para la acción aula)"
@@ -108,6 +109,21 @@ jobs:
             cd /opt/simulador && export DATABASE_PATH=/var/datos/simulator.db RUTA_AULAS=/var/datos/aulas RUTA_PLANTILLA=/var/datos/plantilla/aula_base.db
             .venv/bin/python database/reiniciar_aula.py --usuario '$USUARIO' --confirmar
           "
+
+      - name: Corregir permisos de las aulas (dueño del servicio)
+        if: ${{ inputs.accion == 'permisos' }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 root@2.25.173.123 '
+            chown simulador:simulador /var/datos/aulas /var/datos/aulas/B
+            chown simulador:simulador /var/datos/aulas/B/*.db 2>/dev/null
+            chown simulador:simulador /var/datos/aulas/B/*.db-wal 2>/dev/null
+            chown simulador:simulador /var/datos/aulas/B/*.db-shm 2>/dev/null
+            chmod 664 /var/datos/aulas/B/*.db
+            echo "== Dueños resultantes =="
+            ls -l /var/datos/aulas/B/*.db | awk "{print \$3\":\"\$4}" | sort | uniq -c
+            echo "== Aulas con dueño root =="
+            ls -l /var/datos/aulas/B/*.db | grep -c " root " || true
+          '
 
       - name: Revisión de seguridad (no cambia nada)
         if: ${{ inputs.accion == 'seguridad' }}
