@@ -23,6 +23,7 @@ on:
           - seguridad
           - logs
           - aula
+          - reiniciar
           - actualizar
       usuario:
         description: "Usuario del aula a revisar (solo para la acción aula)"
@@ -96,6 +97,16 @@ jobs:
           ssh -i ~/.ssh/id_ed25519 root@2.25.173.123 "
             cd /opt/simulador && export DATABASE_PATH=/var/datos/simulator.db RUTA_AULAS=/var/datos/aulas RUTA_PLANTILLA=/var/datos/plantilla/aula_base.db
             .venv/bin/python deploy/revisar_aula.py --usuario '$USUARIO' --detalle
+          "
+
+      - name: Dejar en blanco el aula de un estudiante (guarda respaldo)
+        if: ${{ inputs.accion == 'reiniciar' }}
+        env:
+          USUARIO: ${{ inputs.usuario }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 root@2.25.173.123 "
+            cd /opt/simulador && export DATABASE_PATH=/var/datos/simulator.db RUTA_AULAS=/var/datos/aulas RUTA_PLANTILLA=/var/datos/plantilla/aula_base.db
+            .venv/bin/python database/reiniciar_aula.py --usuario '$USUARIO' --confirmar
           "
 
       - name: Revisión de seguridad (no cambia nada)
